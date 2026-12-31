@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Giải poker bạn bè</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
 <style>
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;background:radial-gradient(#1d2d44,#090e17);color:#eef3fa;font:14px system-ui,sans-serif;text-align:center}
@@ -20,15 +21,60 @@
   .c{display:inline-block;width:34px;line-height:44px;margin:1px;border-radius:5px;background:#fff;color:#111;font-size:17px;font-weight:700}
   .red{color:#c4203c}.back{background:repeating-linear-gradient(45deg,#8c2740,#8c2740 4px,#b23a55 4px,#b23a55 8px)}
   #actions{padding:10px;min-height:70px}
+  #hud{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:8px}
+  #hud span{background:#ffffff14;border-radius:6px;padding:6px 10px}
+  .av{width:48px;height:48px;line-height:46px;margin:0 auto -8px;border-radius:50%;background:#24344f;border:2px solid #b8935a;font-size:28px;position:relative}
+  .box{position:relative}.box small{display:block;color:#7fd4ff;font-size:14px;font-weight:700}
+  .turn .box::after{content:"";position:absolute;left:6px;bottom:-6px;height:4px;width:calc(100% - 12px);background:#ffd35a;transform-origin:left;animation:t 30s linear var(--el,0s) forwards}
+  @keyframes t{to{transform:scaleX(0)}}
+  .bet:not(:empty)::before{content:"●● ";color:#e5566a}
+  #actions button.quick{background:#24344f;padding:7px 10px}
+  /* giao diện mới */
+  body{font-family:'Be Vietnam Pro',system-ui,sans-serif;background:radial-gradient(ellipse at 50% 30%,#163f4a,#07141a 70%)}
+  #join{width:min(360px,92%);margin:12vh auto;padding:28px;border-radius:20px;background:#0f252d;box-shadow:0 20px 50px #0009;border:1px solid #ffffff1f}
+  #join h1{margin:0 0 18px;font-size:26px}#join h1::before{content:"♠ ♥ ♣ ♦";display:block;font-size:30px;letter-spacing:6px;color:#f0c566}
+  #join input,#join button{display:block;width:100%;margin:10px 0}
+  input:not([type=range]){background:#fff;color:#10222a}
+  button{background:linear-gradient(#2fa7a0,#1c7773);box-shadow:0 4px 0 #0e4644}button:active{transform:translateY(3px);box-shadow:0 1px 0 #0e4644}
+  button.fold{background:linear-gradient(#d85a68,#a63443);box-shadow:0 4px 0 #6d1e2a}
+  button.raise{background:linear-gradient(#f0b640,#c4810d);box-shadow:0 4px 0 #7d5005}
+  #felt{background:radial-gradient(ellipse,#1c8c86,#0c4a52 75%);border:14px solid #3b241c;box-shadow:inset 0 0 40px #0008,0 0 0 3px #f0c566,0 24px 50px #000b}
+  #felt::after{content:"♠";position:absolute;inset:0;display:grid;place-items:center;font-size:150px;color:#ffffff0d}
+  .c{width:38px;line-height:52px;font-size:19px;background:linear-gradient(#fff,#e8edf0);box-shadow:0 3px 8px #0008}
+  #center p{display:inline-block;background:#0007;padding:5px 16px;border-radius:99px;color:#f0c566;font-weight:600}#center p::before{content:"";display:block}
+  .av{background:linear-gradient(#35606b,#132d35);border-color:#f0c566;box-shadow:0 4px 10px #0009}
+  .box{background:linear-gradient(#1b333d,#0b1a20);border-color:#ffffff30;box-shadow:0 4px 12px #0008}
+  #actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px}
+  @media(max-width:600px){#table{height:64vh}.seat{width:84px;font-size:12px}.c{width:28px;line-height:40px;font-size:15px}#center .c{width:34px}#felt{inset:8% 9%}}
+  /* lá bài 4 màu */
+  .c{width:44px;height:62px;line-height:1;padding-top:5px;vertical-align:top;border-radius:7px;color:#fff}
+  .c b{display:block;font-size:23px;font-weight:800}.c i{display:block;font-size:26px;font-style:normal}
+  .c.s0{background:#c9303f}.c.s1{background:#2467c9}.c.s2{background:#23854a}.c.s3{background:#23272f}
+  .c.back{background:repeating-linear-gradient(45deg,#7a1f38,#7a1f38 5px,#a8334d 5px,#a8334d 10px);border:2px solid #f0c566}
+  .out .c{filter:grayscale(1)}
+  /* avatar */
+  .av{width:66px;height:66px;line-height:60px;font-size:40px;border-width:3px}
+  .turn .av{box-shadow:0 0 0 4px #ffd35a,0 0 24px #ffd35a}
+  #avs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  #join #avs button{margin:0;font-size:26px;padding:6px;background:#19353f;box-shadow:none;border:2px solid transparent}
+  #join #avs button.on{border-color:#f0c566;background:#2a5560}
+  /* nút cược */
+  #actions{max-width:520px;margin:auto;gap:8px}
+  #actions button{flex:1;min-width:130px;margin:0;font-size:18px;padding:15px 10px;border-radius:14px}
+  #actions button.quick{min-width:0;font-size:14px;padding:9px 4px;background:#14303a;border:1px solid #f0c566;box-shadow:none}
+  #actions input[type=range]{width:100%;accent-color:#f0b640;height:30px}
+  @media(max-width:600px){.c{width:30px;height:44px}.c b{font-size:16px}.c i{font-size:18px}.av{width:48px;height:48px;line-height:44px;font-size:28px}#actions button{min-width:96px;font-size:15px}}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
   <input id="name" placeholder="Tên của bạn" maxlength="16">
   <input id="room" placeholder="Mã phòng" maxlength="8">
+  <div id="avs"></div>
   <button id="go">Vào phòng</button>
 </div>
 <div id="game" hidden>
   <div id="info"></div>
+  <div id="hud"></div>
   <div id="table"><div id="felt"></div><div id="center"></div><div id="seats"></div></div>
   <div id="actions"></div>
 </div>
@@ -44,7 +90,7 @@ function connect() {
   location.hash = room;
   sessionStorage.name = $('name').value.trim();
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'join', room, token, name: sessionStorage.name }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'join', room, token, name: sessionStorage.name, av: +sessionStorage.av || 0 }));
   ws.onmessage = e => { s = JSON.parse(e.data); render(); };
   ws.onclose = e => {
     if (e.code >= 4000) return alert('Phòng đã đầy hoặc giải đã bắt đầu.');
@@ -58,26 +104,50 @@ const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 function card(c) {
   if (!c) return '<span class="c back">&nbsp;</span>';
   const r = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[c[0]] || c[0];
-  return `<span class="c ${c[1] < 2 ? 'red' : ''}">${r}${'♥♦♣♠'[c[1]]}</span>`;
+  return `<span class="c s${c[1]}"><b>${r}</b><i>${'♥♦♣♠'[c[1]]}</i></span>`;
 }
 function button(label, fn, cls = '') {
   const b = document.createElement('button');
   b.textContent = label; b.onclick = fn; b.className = cls;
   $('actions').append(b);
 }
+const AV = ['🦊','🐼','🐯','🐸','🐵','🐨','🦁','🐧'];
+const bb = x => +(x / s.blinds[1]).toFixed(1) + ' BB';
+AV.forEach((a, i) => {
+  const b = document.createElement('button');
+  b.textContent = a; b.className = i === (+sessionStorage.av || 0) ? 'on' : '';
+  b.onclick = () => { sessionStorage.av = i; [...$('avs').children].forEach(x => (x.className = x === b ? 'on' : '')); };
+  $('avs').append(b);
+});
+let levelEnd = 0, turnKey = '', turnStart = 0;
+function hud() {
+  if (!s || !s.started) return $('hud').replaceChildren();
+  const left = Math.max(0, Math.ceil((levelEnd - Date.now()) / 1000));
+  const me = s.players[s.you], alive = s.players.filter(p => !p.place);
+  const rank = me.place || 1 + alive.filter(p => p.chips > me.chips).length;
+  $('hud').innerHTML = `<span>Level ${s.level}</span><span>Tăng blind: ${left ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'ván sau'}</span>
+    <span>Còn ${alive.length}/${s.players.length} người</span><span>Hạng của bạn: ${rank}</span>`;
+}
+setInterval(hud, 1000);
 function render() {
   const me = s.players[s.you], n = s.players.length;
+  levelEnd = Date.now() + s.nextMs; hud();
+  const key = [s.turn, s.stage, s.current, s.board.length].join();
+  if (key !== turnKey) { turnKey = key; turnStart = Date.now(); }
   $('join').hidden = true; $('game').hidden = false;
   $('info').textContent = `Phòng ${s.room}. Blind ${s.blinds.join('/')}. ${s.result}`;
-  $('center').innerHTML = s.board.map(card).join('') + `<p>Pot: ${s.pot}</p>`;
+  $('center').innerHTML = s.board.map(card).join('') + `<p>Tổng pot: ${bb(s.pot)}</p>`;
   $('seats').innerHTML = s.players.map((p, i) => {
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n; // bạn luôn ngồi dưới
     return `<div class="seat ${i === s.turn ? 'turn' : ''} ${p.folded || p.place > 1 ? 'out' : ''}"
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
+      <div class="av">${AV[p.av]}</div>
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box"><b>${esc(p.name)}</b>${i === s.dealer ? ' Ⓓ' : ''}<br>${p.place ? 'Hạng ' + p.place : p.chips}${p.online ? '' : ' (vắng)'}</div>
-      <div class="bet">${p.bet || ''}</div></div>`;
+      <div class="box" style="--d:0"><b>${esc(p.name)}</b>${i === s.dealer ? ' Ⓓ' : ''}<br><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div>
+      <div class="bet">${p.bet ? bb(p.bet) : ''}</div></div>`;
   }).join('');
+  const bar = document.querySelector('.turn .box');
+  if (bar) bar.parentElement.style.setProperty('--el', (turnStart - Date.now()) + 'ms');
   $('actions').replaceChildren();
   if (!s.started) {
     if (s.you === 0) button('Bắt đầu giải', () => send('start'));
@@ -92,8 +162,13 @@ function render() {
     const min = Math.min(s.minTo, max), range = document.createElement('input');
     Object.assign(range, { type: 'range', min, max, value: min });
     $('actions').append(range);
+    for (const [label, part] of [['½ pot', .5], ['¾ pot', .75], ['Pot', 1], ['All-in', 0]])
+      button(label, () => {
+        range.value = part ? Math.max(min, Math.min(max, Math.round(s.current + (s.pot + s.current - me.bet) * part))) : max;
+        range.oninput();
+      }, 'quick');
     button(`Tố ${min}`, () => send('raise', +range.value), 'raise');
-    const b = $('actions').lastChild;
+    const b = $('actions').querySelector('.raise');
     range.oninput = () => (b.textContent = `Tố ${range.value}`);
   }
 }
