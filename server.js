@@ -62,7 +62,7 @@ function describe(p, board, outs, rest) {
   }
   // đang có 3 lá cùng chất ở flop: cần 2 lá nữa
   const runner = board.length === 3 ? [0, 1, 2, 3].filter(s => [...p.cards, ...board].filter(c => c[1] === s).length === 3) : [];
-  return { count: outs.length, suits, ranks, runner };
+  return { cards: outs, runner };
 }
 function odds(r) {
   const ps = r.players.filter(p => p.inHand && !p.folded);
@@ -94,6 +94,12 @@ function odds(r) {
     win: Math.round(share.get(p) * 100 / total),
     outs: lead && !lead.includes(p) ? describe(p, r.board, rest.filter(c => winners([...r.board, c]).includes(p)), rest) : null,
   }]));
+}
+
+const NAMES = ['Mậu thầu', 'Một đôi', 'Hai đôi', 'Sám cô', 'Sảnh', 'Thùng', 'Cù lũ', 'Tứ quý', 'Thùng phá sảnh'];
+function handName(p, board) {
+  if (!p.cards || p.cards.length < 2 || board.length < 3) return '';
+  return NAMES[Math.floor(rank([...p.cards, ...board]) / 15 ** 5)];
 }
 
 // ---------- Ván bài ----------
@@ -139,7 +145,7 @@ function startHand(r) {
   }
   r.level = Math.min(BLINDS.length - 1, Math.floor((Date.now() - r.startAt) / LEVEL_MS));
   const [SB, BB] = BLINDS[r.level];
-  r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, outcome: '', cards: [] }));
+  r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, outcome: '', action: '', cards: [] }));
   const seated = r.players.filter(p => p.inHand);
   if (seated.length < 2) return;
   r.deck = newDeck();
@@ -150,6 +156,7 @@ function startHand(r) {
   seated.forEach(p => (p.cards = [r.deck.pop(), r.deck.pop()]));
   pay(r.players[sb], SB);
   pay(r.players[bb], BB);
+  r.players[sb].action = r.players[bb].action = 'Blind';
   advance(r, bb);
 }
 
@@ -174,7 +181,7 @@ function advance(r, from) {
   r.timer = setTimeout(() => {
     if (r.stage === 'river') return finish(r);
     deal(r);
-    r.players.forEach(p => { p.bet = 0; p.acted = false; });
+    r.players.forEach(p => { p.bet = 0; p.acted = false; if (!p.folded && p.chips) p.action = ''; });
     r.current = 0; r.minRaise = BLINDS[r.level][1];
     advance(r, r.dealer);
   }, 2000);
@@ -200,6 +207,7 @@ function runout(r) {
 
 function act(r, p, type, amount) {
   if (r.players[r.turn] !== p || r.stage === 'waiting') return;
+  const was = r.current, had = p.bet;
   if (type === 'fold') p.folded = true;
   else if (type === 'call') pay(p, r.current - p.bet); // gồm cả "check"
   else if (type === 'raise') {
@@ -214,6 +222,8 @@ function act(r, p, type, amount) {
     r.current = to;
     pay(p, to - p.bet);
   } else return;
+  p.action = type === 'fold' ? 'Bỏ bài' : !p.chips ? 'All-in'
+    : type === 'raise' ? (was ? 'Tố' : 'Cược') : was > had ? 'Theo' : 'Xem';
   p.acted = true;
   advance(r, r.turn);
 }
@@ -267,13 +277,13 @@ function broadcast(r) {
     const mi = r.players.indexOf(me);
     me.ws.send(JSON.stringify({
       room: r.id, stage: r.stage, board: r.board, pot, result: r.result,
-      turn: r.turn, dealer: r.dealer, you: mi, leftMs: r.turn >= 0 ? Math.max(0, r.deadline - Date.now()) : 0, waiting: r.queue.length, host: r.players.findIndex(p => p.ws), current: r.current, started: !!r.started,
+      turn: r.turn, dealer: r.dealer, you: mi, hand: handName(me, r.board), leftMs: r.turn >= 0 ? Math.max(0, r.deadline - Date.now()) : 0, waiting: r.queue.length, host: r.players.findIndex(p => p.ws), current: r.current, started: !!r.started,
       blinds: BLINDS[r.level || 0], level: (r.level || 0) + 1,
       nextMs: r.started ? Math.max(0, r.startAt + (r.level + 1) * LEVEL_MS - Date.now()) : 0,
       minTo: r.current + r.minRaise,
       players: r.players.map(p => ({
         name: p.name, av: p.av, chips: p.chips, bet: p.bet || 0, folded: p.folded,
-        online: !!p.ws, acted: p.acted, outcome: p.outcome || '', odds: (r.odds && r.odds.get(p)) || null, place: p.place || 0,
+        online: !!p.ws, acted: p.acted, action: p.action || '', outcome: p.outcome || '', odds: (r.odds && r.odds.get(p)) || null, place: p.place || 0,
         // chỉ gửi bài của chính mình, hoặc khi lật bài
         cards: p === me || (r.stage === 'waiting' && p.show) || (r.runout && p.inHand && !p.folded) ? p.cards : (p.inHand ? [null, null] : []),
       })),
