@@ -77,6 +77,7 @@
   <div id="hud"></div>
   <div id="table"><div id="felt"></div><div id="center"></div><div id="seats"></div></div>
   <div id="actions"></div>
+  <button id="leave" class="fold">Thoát bàn</button>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -99,6 +100,13 @@ function connect() {
   };
 }
 $('go').onclick = connect;
+$('leave').onclick = () => {
+  if ($('leave').textContent === 'Thoát bàn') return ($('leave').textContent = 'Bấm lần nữa để thoát');
+  ws.onclose = null;
+  send('leave');
+  sessionStorage.removeItem('token');
+  location.href = location.pathname;
+};
 const send = (type, amount) => ws.send(JSON.stringify({ type, amount }));
 const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 function card(c) {
@@ -121,7 +129,7 @@ AV.forEach((a, i) => {
 });
 let levelEnd = 0, turnKey = '', turnStart = 0;
 function hud() {
-  if (!s || !s.started) return $('hud').replaceChildren();
+  if (!s || !s.started || s.you < 0) return $('hud').replaceChildren();
   const left = Math.max(0, Math.ceil((levelEnd - Date.now()) / 1000));
   const me = s.players[s.you], alive = s.players.filter(p => !p.place);
   const rank = me.place || 1 + alive.filter(p => p.chips > me.chips).length;
@@ -149,8 +157,13 @@ function render() {
   const bar = document.querySelector('.turn .box');
   if (bar) bar.parentElement.style.setProperty('--el', (turnStart - Date.now()) + 'ms');
   $('actions').replaceChildren();
+  if (s.you < 0) {
+    $('actions').textContent = 'Bạn đang ở hàng chờ, sẽ vào bàn khi giải này kết thúc.';
+    return;
+  }
+  if (s.waiting) $('info').textContent += ` Hàng chờ: ${s.waiting}.`;
   if (!s.started) {
-    if (s.you === 0) button('Bắt đầu giải', () => send('start'));
+    if (s.you === s.host) button('Bắt đầu giải', () => send('start'));
     else $('actions').textContent = 'Chờ chủ phòng bắt đầu giải';
     return;
   }
