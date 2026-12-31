@@ -93,6 +93,13 @@
     #actions #main button{min-width:0;font-size:16px}
     #actions #quick button{padding:8px 2px;font-size:13px}
   }
+  /* giữ bố cục đứng yên khi đổi lượt */
+  html{overflow-y:scroll}
+  #info{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .box,.turn .box{border-width:2px}
+  @media(max-width:899px){#actions{min-height:250px}}
+  #clock{position:absolute;left:-14px;top:-13px;min-width:34px;padding:2px 6px;border-radius:99px;background:#1f9d63;font:800 13px system-ui}
+  #clock.low{background:#d23c4c}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -156,7 +163,7 @@ AV.forEach((a, i) => {
   b.onclick = () => { sessionStorage.av = i; [...$('avs').children].forEach(x => (x.className = x === b ? 'on' : '')); };
   $('avs').append(b);
 });
-let levelEnd = 0, turnKey = '', turnStart = 0;
+let levelEnd = 0, deadline = 0;
 function hud() {
   if (!s || !s.started || s.you < 0) return $('hud').replaceChildren();
   const left = Math.max(0, Math.ceil((levelEnd - Date.now()) / 1000));
@@ -166,11 +173,18 @@ function hud() {
     <span>Còn ${alive.length}/${s.players.length} người</span><span>Hạng của bạn: ${rank}</span>`;
 }
 setInterval(hud, 1000);
+function clock() {
+  const el = $('clock');
+  if (!el) return;
+  const sec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  el.textContent = sec + 's';
+  el.className = sec <= 8 ? 'low' : '';
+}
+setInterval(clock, 250);
 function render() {
   const me = s.players[s.you], n = s.players.length;
   levelEnd = Date.now() + s.nextMs; hud();
-  const key = [s.turn, s.stage, s.current, s.board.length].join();
-  if (key !== turnKey) { turnKey = key; turnStart = Date.now(); }
+  deadline = Date.now() + s.leftMs;
   $('join').hidden = true; $('game').hidden = false;
   $('info').textContent = `Phòng ${s.room}. Blind ${s.blinds.join('/')}. ${s.result}`;
   $('center').innerHTML = s.board.map(card).join('') + `<p>Tổng pot: ${bb(s.pot)}</p>`;
@@ -180,14 +194,14 @@ function render() {
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
       <div class="av">${AV[p.av]}</div>
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
+      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? (p.chips ? 'Vô địch' : 'Loại, hạng ' + p.place) : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
   }).join('') + s.players.map((p, i) => {
     if (!p.bet) return '';
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n;
     return `<div class="wager" style="left:${50 + 24 * Math.cos(a)}%;top:${50 + 26 * Math.sin(a)}%">${chips(p.bet)}<span>${bb(p.bet)}</span></div>`;
   }).join('');
   const bar = document.querySelector('.turn .box');
-  if (bar) bar.parentElement.style.setProperty('--el', (turnStart - Date.now()) + 'ms');
+  if (bar) { bar.parentElement.style.setProperty('--el', (s.leftMs - 30000) + 'ms'); bar.insertAdjacentHTML('beforeend', '<span id="clock"></span>'); clock(); }
   $('actions').replaceChildren();
   if (s.you < 0) {
     $('actions').textContent = 'Bạn đang ở hàng chờ, sẽ vào bàn khi giải này kết thúc.';
