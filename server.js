@@ -70,6 +70,15 @@ function startHand(r) {
     Object.assign(r, { started: true, startAt: Date.now(), dealer: -1 });
   }
   clearTimeout(r.timer);
+  const gone = r.players.filter(p => p.chips > 0 && (p.left || (!p.ws && Date.now() - p.offAt > AWAY_MS)));
+  const stay = r.players.filter(p => p.chips > 0 && !gone.includes(p));
+  gone.forEach(p => { p.chips = 0; p.inHand = false; p.cards = []; p.place = stay.length + 1; });
+  if (stay.length < 2) {
+    if (stay[0]) { stay[0].place = 1; r.result = `${stay[0].name} vô địch!`; }
+    Object.assign(r, { started: false, stage: 'waiting', turn: -1 });
+    admit(r);
+    return broadcast(r);
+  }
   r.level = Math.min(BLINDS.length - 1, Math.floor((Date.now() - r.startAt) / LEVEL_MS));
   const [SB, BB] = BLINDS[r.level];
   r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, cards: [] }));
@@ -159,17 +168,19 @@ function finish(r) {
     left[0].place = 1; r.started = false;
     r.result += `. ${left[0].name} vô địch!`;
   } else r.timer = setTimeout(() => startHand(r), 6000);
+  admit(r);
   broadcast(r);
 }
 
 // ---------- Mạng ----------
 function broadcast(r) {
   const pot = r.players.reduce((s, p) => s + (p.total || 0), 0);
-  r.players.forEach((me, mi) => {
+  [...r.players, ...r.queue].forEach(me => {
     if (!me.ws) return;
+    const mi = r.players.indexOf(me);
     me.ws.send(JSON.stringify({
       room: r.id, stage: r.stage, board: r.board, pot, result: r.result,
-      turn: r.turn, dealer: r.dealer, you: mi, current: r.current, started: !!r.started,
+      turn: r.turn, dealer: r.dealer, you: mi, waiting: r.queue.length, host: r.players.findIndex(p => p.ws), current: r.current, started: !!r.started,
       blinds: BLINDS[r.level || 0], level: (r.level || 0) + 1,
       nextMs: r.started ? Math.max(0, r.startAt + (r.level + 1) * LEVEL_MS - Date.now()) : 0,
       minTo: r.current + r.minRaise,
@@ -183,8 +194,30 @@ function broadcast(r) {
   });
 }
 
+const AWAY_MS = 60000; // vắng quá lâu thì bị loại
+// Ngoài giải: bỏ người đã rời, đưa người trong hàng chờ vào bàn
+function admit(r) {
+  if (r.started) return;
+  r.players = r.players.filter(p => p.ws && !p.left);
+  while (r.queue.length && r.players.length < 8) r.players.push(r.queue.shift());
+}
+function leave(r, p) {
+  r.queue = r.queue.filter(q => q !== p);
+  if (!r.players.includes(p)) return broadcast(r);
+  p.left = true; p.ws = null;
+  if (r.stage !== 'waiting' && p.inHand && !p.folded) {
+    if (r.players[r.turn] === p) return act(r, p, 'fold');
+    p.folded = true;
+    if (live(r).length === 1) return finish(r);
+  }
+  admit(r);
+  broadcast(r);
+}
+
 wss.on('connection', ws => {
   let room, me;
+  ws.alive = true;
+  ws.on('pong', () => (ws.alive = true));
   ws.on('message', raw => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
@@ -193,31 +226,40 @@ wss.on('connection', ws => {
       const id = String(m.room || '').toUpperCase().slice(0, 8);
       const token = String(m.token || '');
       if (!id || !token) return;
-      if (!rooms.has(id)) rooms.set(id, { id, players: [], stage: 'waiting', board: [], dealer: -1, turn: -1 });
+      if (!rooms.has(id)) rooms.set(id, { id, players: [], queue: [], stage: 'waiting', board: [], dealer: -1, turn: -1 });
       room = rooms.get(id);
-      me = room.players.find(p => p.token === token);
-      if (me) { if (me.ws) me.ws.close(); me.ws = ws; }
-      else if (!room.started && room.players.length < 8) {
+      me = [...room.players, ...room.queue].find(p => p.token === token && !p.left);
+      if (me) { if (me.ws) me.ws.close(); me.ws = ws; me.offAt = 0; }
+      else {
         me = { token, name: String(m.name || 'Khách').slice(0, 16), chips: STACK, cards: [], ws, av: (m.av >>> 0) % 8 };
-        room.players.push(me);
-      } else return ws.close(4000, 'full');
+        if (!room.started && room.players.length < 8) room.players.push(me);
+        else if (room.queue.length < 20) room.queue.push(me);
+        else return ws.close(4000, 'full');
+      }
       return broadcast(room);
     }
     if (!me || me.ws !== ws) return;
-    if (m.type === 'start') {
-      if (!room.started && room.players[0] === me) { startHand(room); broadcast(room); }
-    }
-    else act(room, me, m.type, m.amount);
+    if (m.type === 'leave') { leave(room, me); ws.close(); }
+    else if (m.type === 'start') {
+      if (!room.started && room.players.find(p => p.ws) === me) { startHand(room); broadcast(room); }
+    } else act(room, me, m.type, m.amount);
   });
   ws.on('close', () => {
     if (!me || me.ws !== ws) return;
-    me.ws = null;
-    if (room.players.every(p => !p.ws)) { clearTimeout(room.timer); rooms.delete(room.id); }
-    else {
-      if (!room.started) room.players = room.players.filter(p => p.ws); // dọn người đã rời
-      broadcast(room);
-    }
+    me.ws = null; me.offAt = Date.now();
+    room.queue = room.queue.filter(q => q !== me);
+    if (![...room.players, ...room.queue].some(p => p.ws)) { clearTimeout(room.timer); rooms.delete(room.id); return; }
+    if (room.players[room.turn] === me) act(room, me, me.bet === room.current ? 'call' : 'fold');
+    admit(room);
+    broadcast(room);
   });
 });
+
+// phát hiện điện thoại mất mạng, tắt màn hình...
+setInterval(() => wss.clients.forEach(ws => {
+  if (!ws.alive) return ws.terminate();
+  ws.alive = false;
+  ws.ping();
+}), 15000);
 
 server.listen(process.env.PORT || 3000, () => console.log('http://localhost:' + (process.env.PORT || 3000)));
