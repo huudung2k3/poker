@@ -41,6 +41,29 @@ function best(cards) { // tốt nhất trong 7 lá: bỏ đi 2 lá
 // Tỉ lệ thắng khi all-in (chỉ dùng các lá đã lật, không dùng bài đã bỏ)
 const rank = c => c.length === 7 ? best(c) : c.length === 5 ? score5(c)
   : Math.max(...c.map((_, i) => score5(c.filter((_, k) => k !== i))));
+// Gom các lá cứu: thùng -> chỉ ghi chất, còn lại -> ghi theo số
+function describe(p, board, outs, rest) {
+  const isFlush = c => [5, 8].includes(Math.floor(rank([...p.cards, ...board, c]) / 15 ** 5));
+  const suits = [], used = new Set();
+  for (let s = 0; s < 4; s++) {
+    const flush = outs.filter(c => c[1] === s && isFlush(c));
+    if (flush.length < 3) continue;
+    const mine = outs.filter(c => c[1] === s);
+    mine.forEach(c => used.add(c));
+    // lá cùng chất nhưng vẫn thua (vd: đối thủ thành cù lũ)
+    suits.push({ s, except: rest.filter(c => c[1] === s && !mine.includes(c)).map(c => c[0]) });
+  }
+  const ranks = [];
+  for (let v = 14; v >= 2; v--) {
+    const left = outs.filter(c => c[0] === v && !used.has(c));
+    if (!left.length) continue;
+    const all = rest.filter(c => c[0] === v && !suits.some(x => x.s === c[1]));
+    ranks.push({ v, suits: left.length === all.length ? null : left.map(c => c[1]) });
+  }
+  // đang có 3 lá cùng chất ở flop: cần 2 lá nữa
+  const runner = board.length === 3 ? [0, 1, 2, 3].filter(s => [...p.cards, ...board].filter(c => c[1] === s).length === 3) : [];
+  return { count: outs.length, suits, ranks, runner };
+}
 function odds(r) {
   const ps = r.players.filter(p => p.inHand && !p.folded);
   const seen = new Set([...r.board, ...ps.flatMap(p => p.cards)].map(String));
@@ -69,7 +92,7 @@ function odds(r) {
   const lead = need === 1 || need === 2 ? winners(r.board) : null;
   return new Map(ps.map(p => [p, {
     win: Math.round(share.get(p) * 100 / total),
-    outs: lead && !lead.includes(p) ? rest.filter(c => winners([...r.board, c]).includes(p)) : null,
+    outs: lead && !lead.includes(p) ? describe(p, r.board, rest.filter(c => winners([...r.board, c]).includes(p)), rest) : null,
   }]));
 }
 
