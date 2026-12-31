@@ -76,6 +76,23 @@
   #sizer input[type=number]{width:80px;margin:0;padding:8px;text-align:right}
   #actions #sizer input[type=range]{flex:1}
   @media(max-width:600px){.stack{transform:scale(.75)}.wager span{font-size:11px}#actions #main button{min-width:0}}
+  /* bảng tên */
+  .box{width:118px;margin-left:-7px;padding:0;border:1px solid #f0c56688;border-radius:14px;background:#0b171d}
+  .box b{display:block;padding:4px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #ffffff1f}
+  .box small{padding:3px 0 5px;font-size:17px;font-weight:800;color:#8fe3ff}
+  .box em{position:absolute;right:-9px;top:-11px;width:23px;height:23px;line-height:23px;border-radius:50%;background:#ffd35a;color:#16232a;font:800 13px/23px system-ui;box-shadow:0 2px 5px #000a}
+  .turn .box{border:2px solid #ffd35a}
+  @media(max-width:600px){.box{width:90px;margin-left:-3px}.box b{font-size:11px;padding:3px 6px}.box small{font-size:13px}}
+  /* vị trí bảng cược */
+  #table{margin-bottom:70px}
+  #leave{position:fixed;left:10px;bottom:10px;margin:0;font-size:13px;padding:8px 12px;z-index:5}
+  #actions{padding-bottom:55px}
+  @media(min-width:900px){
+    #table{height:min(72vh,560px)}
+    #actions{position:fixed;right:12px;bottom:12px;width:min(370px,calc(50vw - 80px));max-width:none;min-height:0;padding:0;z-index:5}
+    #actions #main button{min-width:0;font-size:16px}
+    #actions #quick button{padding:8px 2px;font-size:13px}
+  }
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -163,7 +180,7 @@ function render() {
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
       <div class="av">${AV[p.av]}</div>
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box" style="--d:0"><b>${esc(p.name)}</b>${i === s.dealer ? ' Ⓓ' : ''}<br><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
+      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
   }).join('') + s.players.map((p, i) => {
     if (!p.bet) return '';
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n;
