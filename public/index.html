@@ -119,6 +119,10 @@
   .fly{position:absolute;transform:translate(-50%,-50%);z-index:8;pointer-events:none}
   .box u{display:block;text-decoration:none;background:#1c7773;font-weight:800;font-size:12px}
   #hand{font-weight:800;color:#ffd35a}
+  /* thống kê nằm bên phải người chơi */
+  .need{left:calc(100% + 14px);top:50%;transform:translateY(-50%)}
+  @media(max-width:1000px){.seat.rside .need{left:auto;right:calc(100% + 14px)}}
+  @media(max-width:600px){.need{left:calc(100% + 4px);max-width:96px;padding:2px 4px}.seat.rside .need{right:calc(100% + 4px)}}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -286,7 +290,7 @@ function render() {
   $('center').innerHTML = s.board.map(card).join('') + `<p>Tổng pot: ${bb(s.pot)}</p>${s.hand ? `<div id="hand">${s.hand}</div>` : ''}`;
   $('seats').innerHTML = s.players.map((p, i) => {
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n; // bạn luôn ngồi dưới
-    return `<div class="seat ${i === s.turn ? 'turn' : ''} ${p.folded || p.place > 1 ? 'out' : ''}"
+    return `<div class="seat ${Math.cos(a) > .5 ? 'rside' : ''} ${i === s.turn ? 'turn' : ''} ${p.folded || p.place > 1 ? 'out' : ''}"
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
       <div class="av">${AV[p.av]}</div>${p.outcome ? `<div class="tag ${p.outcome}">${{ win: 'WIN', lose: 'LOSE', draw: 'HÒA' }[p.outcome]}</div>` : ''}
       <div>${p.cards.map(card).join('')}</div>
