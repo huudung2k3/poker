@@ -112,6 +112,13 @@
   .need b{color:#7dffb0;font-size:15px}
   .seat:has(.need){z-index:5}
   @media(max-width:600px){.need{max-width:120px;font-size:11px}}
+  .need{max-width:240px}
+  .need .row{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;margin-top:2px}
+  .need .o{padding:0 3px;font-size:12px;line-height:18px}
+  @media(max-width:600px){.need{max-width:150px}.need .o{font-size:10px;line-height:15px}}
+  .fly{position:absolute;transform:translate(-50%,-50%);z-index:8;pointer-events:none}
+  .box u{display:block;text-decoration:none;background:#1c7773;font-weight:800;font-size:12px}
+  #hand{font-weight:800;color:#ffd35a}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -140,7 +147,7 @@ function connect() {
   sessionStorage.name = $('name').value.trim();
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => ws.send(JSON.stringify({ type: 'join', room, token, name: sessionStorage.name, av: +sessionStorage.av || 0 }));
-  ws.onmessage = e => { s = JSON.parse(e.data); render(); };
+  ws.onmessage = e => { const prev = s; s = JSON.parse(e.data); render(); if (prev) animate(prev); };
   ws.onclose = e => {
     if (e.code >= 4000) return alert('Phòng đã đầy hoặc giải đã bắt đầu.');
     $('info').textContent = 'Mất kết nối, đang vào lại…';
@@ -197,32 +204,93 @@ const R = v => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[v] || v);
 const S = st => `<i class="s${st}">${'♥♦♣♠'[st]}</i>`;
 const tag = html => `<span class="o">${html}</span>`;
 function outText(o) {
-  const suits = o.suits.map(x => tag(S(x.s)) + (x.except.length ? ` (trừ ${x.except.map(R).join(', ')})` : ''));
-  const ranks = o.ranks.map(x => tag(R(x.v) + (x.suits ? x.suits.map(S).join('') : '')));
-  return [...suits, ...ranks].join(' ');
+  // mỗi chất một hàng, từ A xuống 2
+  return [0, 1, 2, 3].map(st => {
+    const row = o.cards.filter(c => c[1] === st).sort((a, b) => b[0] - a[0]);
+    return row.length ? `<div class="row">${row.map(c => tag(R(c[0]) + S(st))).join('')}</div>` : '';
+  }).join('');
 }
 function need(x) {
   const o = x.outs;
   let text = '';
-  if (o && o.count) text = `Cần (${o.count} lá):<br>${outText(o)}`;
+  if (o && o.cards.length) text = `Cần:${outText(o)}`;
   else if (o && s.board.length === 3 && x.win) text = 'Cần 2 lá liên tiếp' + (o.runner.length ? `, ví dụ 2 lá ${o.runner.map(S).map(tag).join(' ')}` : '');
   else if (o && s.board.length < 5) text = 'Hết cửa';
   return `<div class="need"><b>${x.win}% thắng</b>${text ? '<div>' + text + '</div>' : ''}</div>`;
 }
+// ---------- Hiệu ứng ----------
+const spot = (i, rx, ry) => {
+  const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / s.players.length;
+  return [50 + rx * Math.cos(a), 50 + ry * Math.sin(a)];
+};
+function fly(html, from, to, delay = 0, time = 450) {
+  const el = document.createElement('div');
+  el.className = 'fly'; el.innerHTML = html;
+  $('table').append(el);
+  el.animate([{ left: from[0] + '%', top: from[1] + '%', opacity: 1 }, { left: to[0] + '%', top: to[1] + '%', opacity: 1 }],
+    { duration: time, delay, easing: 'ease-out', fill: 'both' }).onfinish = () => el.remove();
+}
+let audio;
+addEventListener('pointerdown', () => { audio ||= new AudioContext(); audio.resume(); });
+function beep(freq, delay = 0, len = .06) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(.12, t);
+  g.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + len);
+}
+function animate(old) {
+  const seats = [...$('seats').querySelectorAll('.seat')], mid = [50, 50];
+  // chia bài: 2 vòng, từng người một
+  if (s.stage === 'preflop' && old.stage === 'waiting') {
+    let k = 0;
+    for (let round = 0; round < 2; round++) s.players.forEach((p, i) => {
+      const card = seats[i] && seats[i].querySelectorAll('.c')[round];
+      if (!card) return;
+      const delay = k++ * 130;
+      fly('<span class="c back">&nbsp;</span>', mid, spot(i, 38, 34), delay, 300);
+      card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: delay + 300, fill: 'backwards' });
+      beep(700, delay / 1000, .03);
+    });
+  }
+  // lật lá chung
+  [...$('center').querySelectorAll('.c')].slice(old.board.length).forEach((c, i) => {
+    c.animate([{ transform: 'rotateY(90deg) scale(1.2)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 400, delay: i * 250, fill: 'backwards' });
+    beep(500, i * .25);
+  });
+  s.players.forEach((p, i) => {
+    const o = old.players[i];
+    if (!o || o.name !== p.name) return;
+    // đặt cược: chip bay từ người chơi ra bàn
+    if (p.bet > o.bet) { fly(chips(p.bet - o.bet), spot(i, 38, 42), spot(i, 24, 26)); beep(1200); beep(1500, .07); }
+    // hết vòng: chip gom về pot
+    if (o.bet && !p.bet) fly(chips(o.bet), spot(i, 24, 26), mid, 0, 600);
+    if (p.action === 'Xem' && o.action !== 'Xem') { beep(200); beep(200, .12); }
+    // chia pot cho người thắng
+    if (p.outcome === 'win' && o.outcome !== 'win') {
+      for (let n = 0; n < 4; n++) fly(chips(s.blinds[1] * 6), mid, spot(i, 38, 42), 700 + n * 150, 700);
+      beep(660, .7, .2); beep(880, .9, .3);
+    }
+  });
+  if (s.turn === s.you && old.turn !== s.you) beep(900, 0, .15);
+}
+
 function render() {
   const me = s.players[s.you], n = s.players.length;
   levelEnd = Date.now() + s.nextMs; hud();
   deadline = Date.now() + s.leftMs;
   $('join').hidden = true; $('game').hidden = false;
   $('info').textContent = `Phòng ${s.room}. Blind ${s.blinds.join('/')}. ${s.result}`;
-  $('center').innerHTML = s.board.map(card).join('') + `<p>Tổng pot: ${bb(s.pot)}</p>`;
+  $('center').innerHTML = s.board.map(card).join('') + `<p>Tổng pot: ${bb(s.pot)}</p>${s.hand ? `<div id="hand">${s.hand}</div>` : ''}`;
   $('seats').innerHTML = s.players.map((p, i) => {
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n; // bạn luôn ngồi dưới
     return `<div class="seat ${i === s.turn ? 'turn' : ''} ${p.folded || p.place > 1 ? 'out' : ''}"
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
       <div class="av">${AV[p.av]}</div>${p.outcome ? `<div class="tag ${p.outcome}">${{ win: 'WIN', lose: 'LOSE', draw: 'HÒA' }[p.outcome]}</div>` : ''}
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? (p.chips ? 'Vô địch' : 'Loại, hạng ' + p.place) : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div>${p.odds ? need(p.odds) : ''}</div>`;
+      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b>${p.action && s.stage !== 'waiting' ? `<u>${p.action}</u>` : ''}<small>${p.place ? (p.chips ? 'Vô địch' : 'Loại, hạng ' + p.place) : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div>${p.odds ? need(p.odds) : ''}</div>`;
   }).join('') + s.players.map((p, i) => {
     if (!p.bet) return '';
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n;
