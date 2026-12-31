@@ -108,6 +108,10 @@
   #outs p{margin:6px 0;line-height:1.9}
   .o{display:inline-block;background:#fff;color:#111;border-radius:5px;padding:0 5px;font-weight:700}
   .o i{font-style:normal}.o .s0{color:#c9303f}.o .s1{color:#2467c9}.o .s2{color:#23854a}.o .s3{color:#111}
+  .need{position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);z-index:6;width:max-content;max-width:190px;background:#000e;border:1px solid #7dffb0;border-radius:10px;padding:4px 8px;font-size:13px;line-height:1.8}
+  .need b{color:#7dffb0;font-size:15px}
+  .seat:has(.need){z-index:5}
+  @media(max-width:600px){.need{max-width:120px;font-size:11px}}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -196,6 +200,12 @@ function outText(list) {
   return Object.keys(by).sort((a, b) => b - a).map(v =>
     `<span class="o">${{ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[v] || v}${by[v].map(st => `<i class="s${st}">${'♥♦♣♠'[st]}</i>`).join('')}</span>`).join(' ');
 }
+function need(x) {
+  const o = x.outs;
+  const text = !o ? '' : o.length ? `Cần ${o.length} lá:<br>${outText(o)}`
+    : s.board.length === 3 && x.win ? 'Cần 2 lá liên tiếp' : s.board.length < 5 ? 'Hết cửa' : '';
+  return `<div class="need"><b>${x.win}% thắng</b>${text ? '<div>' + text + '</div>' : ''}</div>`;
+}
 function render() {
   const me = s.players[s.you], n = s.players.length;
   levelEnd = Date.now() + s.nextMs; hud();
@@ -207,9 +217,9 @@ function render() {
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n; // bạn luôn ngồi dưới
     return `<div class="seat ${i === s.turn ? 'turn' : ''} ${p.folded || p.place > 1 ? 'out' : ''}"
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
-      <div class="av">${AV[p.av]}</div>${p.outcome ? `<div class="tag ${p.outcome}">${{ win: 'WIN', lose: 'LOSE', draw: 'HÒA' }[p.outcome]}</div>` : ''}${p.odds ? `<div class="pct">${p.odds.win}%</div>` : ''}
+      <div class="av">${AV[p.av]}</div>${p.outcome ? `<div class="tag ${p.outcome}">${{ win: 'WIN', lose: 'LOSE', draw: 'HÒA' }[p.outcome]}</div>` : ''}
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? (p.chips ? 'Vô địch' : 'Loại, hạng ' + p.place) : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
+      <div class="box" style="--d:0">${i === s.dealer ? '<em>D</em>' : ''}<b>${esc(p.name)}</b><small>${p.place ? (p.chips ? 'Vô địch' : 'Loại, hạng ' + p.place) : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div>${p.odds ? need(p.odds) : ''}</div>`;
   }).join('') + s.players.map((p, i) => {
     if (!p.bet) return '';
     const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n;
@@ -218,16 +228,6 @@ function render() {
   const bar = document.querySelector('.turn .box');
   if (bar) { bar.parentElement.style.setProperty('--el', (s.leftMs - 30000) + 'ms'); bar.insertAdjacentHTML('beforeend', '<span id="clock"></span>'); clock(); }
   $('actions').replaceChildren();
-  if (s.players.some(p => p.odds)) {
-    $('actions').innerHTML = '<div id="outs">' + s.players.filter(p => p.odds).map(p => {
-      const o = p.odds.outs;
-      const need = !o ? (s.board.length >= 3 && s.board.length < 5 ? 'đang dẫn' : '')
-        : o.length ? `cần (${o.length} lá): ${outText(o)}`
-        : s.board.length === 3 && p.odds.win ? 'cần 2 lá liên tiếp' : 'hết cửa';
-      return `<p><b>${esc(p.name)}: ${p.odds.win}%</b> ${need}</p>`;
-    }).join('') + '</div>';
-    return;
-  }
   if (s.you < 0) {
     $('actions').textContent = 'Bạn đang ở hàng chờ, sẽ vào bàn khi giải này kết thúc.';
     return;
