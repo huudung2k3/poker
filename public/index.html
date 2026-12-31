@@ -193,17 +193,20 @@ function clock() {
   el.className = sec <= 8 ? 'low' : '';
 }
 setInterval(clock, 250);
-// gom các lá cần theo số: "9 ♥♣"
-function outText(list) {
-  const by = {};
-  for (const [v, st] of list) (by[v] ||= []).push(st);
-  return Object.keys(by).sort((a, b) => b - a).map(v =>
-    `<span class="o">${{ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[v] || v}${by[v].map(st => `<i class="s${st}">${'♥♦♣♠'[st]}</i>`).join('')}</span>`).join(' ');
+const R = v => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[v] || v);
+const S = st => `<i class="s${st}">${'♥♦♣♠'[st]}</i>`;
+const tag = html => `<span class="o">${html}</span>`;
+function outText(o) {
+  const suits = o.suits.map(x => tag(S(x.s)) + (x.except.length ? ` (trừ ${x.except.map(R).join(', ')})` : ''));
+  const ranks = o.ranks.map(x => tag(R(x.v) + (x.suits ? x.suits.map(S).join('') : '')));
+  return [...suits, ...ranks].join(' ');
 }
 function need(x) {
   const o = x.outs;
-  const text = !o ? '' : o.length ? `Cần ${o.length} lá:<br>${outText(o)}`
-    : s.board.length === 3 && x.win ? 'Cần 2 lá liên tiếp' : s.board.length < 5 ? 'Hết cửa' : '';
+  let text = '';
+  if (o && o.count) text = `Cần (${o.count} lá):<br>${outText(o)}`;
+  else if (o && s.board.length === 3 && x.win) text = 'Cần 2 lá liên tiếp' + (o.runner.length ? `, ví dụ 2 lá ${o.runner.map(S).map(tag).join(' ')}` : '');
+  else if (o && s.board.length < 5) text = 'Hết cửa';
   return `<div class="need"><b>${x.win}% thắng</b>${text ? '<div>' + text + '</div>' : ''}</div>`;
 }
 function render() {
