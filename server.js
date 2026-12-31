@@ -170,10 +170,11 @@ function broadcast(r) {
     me.ws.send(JSON.stringify({
       room: r.id, stage: r.stage, board: r.board, pot, result: r.result,
       turn: r.turn, dealer: r.dealer, you: mi, current: r.current, started: !!r.started,
-      blinds: BLINDS[r.level || 0],
+      blinds: BLINDS[r.level || 0], level: (r.level || 0) + 1,
+      nextMs: r.started ? Math.max(0, r.startAt + (r.level + 1) * LEVEL_MS - Date.now()) : 0,
       minTo: r.current + r.minRaise,
       players: r.players.map(p => ({
-        name: p.name, chips: p.chips, bet: p.bet || 0, folded: p.folded,
+        name: p.name, av: p.av, chips: p.chips, bet: p.bet || 0, folded: p.folded,
         online: !!p.ws, acted: p.acted, place: p.place || 0,
         // chỉ gửi bài của chính mình, hoặc khi lật bài
         cards: p === me || (r.stage === 'waiting' && p.show) ? p.cards : (p.inHand ? [null, null] : []),
@@ -197,7 +198,7 @@ wss.on('connection', ws => {
       me = room.players.find(p => p.token === token);
       if (me) { if (me.ws) me.ws.close(); me.ws = ws; }
       else if (!room.started && room.players.length < 8) {
-        me = { token, name: String(m.name || 'Khách').slice(0, 16), chips: STACK, cards: [], ws };
+        me = { token, name: String(m.name || 'Khách').slice(0, 16), chips: STACK, cards: [], ws, av: (m.av >>> 0) % 8 };
         room.players.push(me);
       } else return ws.close(4000, 'full');
       return broadcast(room);
@@ -212,7 +213,10 @@ wss.on('connection', ws => {
     if (!me || me.ws !== ws) return;
     me.ws = null;
     if (room.players.every(p => !p.ws)) { clearTimeout(room.timer); rooms.delete(room.id); }
-    else broadcast(room);
+    else {
+      if (!room.started) room.players = room.players.filter(p => p.ws); // dọn người đã rời
+      broadcast(room);
+    }
   });
 });
 
