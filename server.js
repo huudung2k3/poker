@@ -146,11 +146,15 @@ function advance(r, from) {
     return broadcast(r);
   }
   if (live(r).filter(canAct).length <= 1) return runout(r); // hết người còn cược được
-  if (r.stage === 'river') return finish(r);
-  deal(r);
-  r.players.forEach(p => { p.bet = 0; p.acted = false; });
-  r.current = 0; r.minRaise = BLINDS[r.level][1];
-  advance(r, r.dealer);
+  r.turn = -1;
+  broadcast(r); // dừng một nhịp để mọi người thấy cược cuối
+  r.timer = setTimeout(() => {
+    if (r.stage === 'river') return finish(r);
+    deal(r);
+    r.players.forEach(p => { p.bet = 0; p.acted = false; });
+    r.current = 0; r.minRaise = BLINDS[r.level][1];
+    advance(r, r.dealer);
+  }, 2000);
 }
 
 function deal(r) {
@@ -168,7 +172,7 @@ function runout(r) {
     if (r.stage === 'river') return finish(r);
     deal(r);
     runout(r);
-  }, 2500);
+  }, 4500);
 }
 
 function act(r, p, type, amount) {
@@ -227,7 +231,7 @@ function finish(r) {
   if (left.length === 1) {
     left[0].place = 1; r.started = false;
     r.result += `. ${left[0].name} vô địch!`;
-  } else r.timer = setTimeout(() => startHand(r), 6000);
+  } else r.timer = setTimeout(() => startHand(r), 9000);
   admit(r);
   broadcast(r);
 }
