@@ -64,6 +64,18 @@
   #actions button.quick{min-width:0;font-size:14px;padding:9px 4px;background:#14303a;border:1px solid #f0c566;box-shadow:none}
   #actions input[type=range]{width:100%;accent-color:#f0b640;height:30px}
   @media(max-width:600px){.c{width:30px;height:44px}.c b{font-size:16px}.c i{font-size:18px}.av{width:48px;height:48px;line-height:44px;font-size:28px}#actions button{min-width:96px;font-size:15px}}
+  /* chip trên bàn */
+  .wager{position:absolute;transform:translate(-50%,-50%);z-index:2}
+  .stack{position:relative;width:26px;height:50px;margin:auto}
+  .stack i{position:absolute;left:0;width:26px;height:18px;border-radius:50%;border:3px dashed #fff;box-shadow:0 3px 3px #0008}
+  .wager span{background:#000a;border-radius:99px;padding:2px 10px;font-weight:700;white-space:nowrap}
+  /* bảng cược */
+  #actions{display:block}
+  #quick,#main,#sizer{display:flex;gap:6px;align-items:center;justify-content:center;margin-bottom:8px}
+  #actions #quick button{flex:1}
+  #sizer input[type=number]{width:80px;margin:0;padding:8px;text-align:right}
+  #actions #sizer input[type=range]{flex:1}
+  @media(max-width:600px){.stack{transform:scale(.75)}.wager span{font-size:11px}#actions #main button{min-width:0}}
 </style>
 <div id="join">
   <h1>Giải poker bạn bè</h1>
@@ -151,8 +163,11 @@ function render() {
       style="left:${50 + 38 * Math.cos(a)}%;top:${50 + 42 * Math.sin(a)}%">
       <div class="av">${AV[p.av]}</div>
       <div>${p.cards.map(card).join('')}</div>
-      <div class="box" style="--d:0"><b>${esc(p.name)}</b>${i === s.dealer ? ' Ⓓ' : ''}<br><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div>
-      <div class="bet">${p.bet ? bb(p.bet) : ''}</div></div>`;
+      <div class="box" style="--d:0"><b>${esc(p.name)}</b>${i === s.dealer ? ' Ⓓ' : ''}<br><small>${p.place ? 'Hạng ' + p.place : bb(p.chips)}${p.online ? '' : ' (vắng)'}</small></div></div>`;
+  }).join('') + s.players.map((p, i) => {
+    if (!p.bet) return '';
+    const a = Math.PI / 2 + (i - s.you) * 2 * Math.PI / n;
+    return `<div class="wager" style="left:${50 + 24 * Math.cos(a)}%;top:${50 + 26 * Math.sin(a)}%">${chips(p.bet)}<span>${bb(p.bet)}</span></div>`;
   }).join('');
   const bar = document.querySelector('.turn .box');
   if (bar) bar.parentElement.style.setProperty('--el', (turnStart - Date.now()) + 'ms');
@@ -169,21 +184,43 @@ function render() {
   }
   if (s.turn !== s.you) return;
   const call = Math.min(s.current - me.bet, me.chips), max = me.bet + me.chips;
-  button('Bỏ bài', () => send('fold'), 'fold');
-  button(call ? `Theo ${call}` : 'Xem', () => send('call'));
-  if (!me.acted && max > s.current) {
-    const min = Math.min(s.minTo, max), range = document.createElement('input');
-    Object.assign(range, { type: 'range', min, max, value: min });
-    $('actions').append(range);
-    for (const [label, part] of [['½ pot', .5], ['¾ pot', .75], ['Pot', 1], ['All-in', 0]])
-      button(label, () => {
-        range.value = part ? Math.max(min, Math.min(max, Math.round(s.current + (s.pot + s.current - me.bet) * part))) : max;
-        range.oninput();
-      }, 'quick');
-    button(`Tố ${min}`, () => send('raise', +range.value), 'raise');
-    const b = $('actions').querySelector('.raise');
-    range.oninput = () => (b.textContent = `Tố ${range.value}`);
-  }
+  const canRaise = !me.acted && max > s.current, min = Math.min(s.minTo, max), big = s.blinds[1];
+  const clamp = v => Math.max(min, Math.min(max, Math.round(v)));
+  $('actions').innerHTML = '<div id="quick"></div><div id="sizer"><input id="num" type="number" step="0.1"> BB<input id="range" type="range"></div><div id="main"></div>';
+  const add = (box, label, fn, cls) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.onclick = fn; b.className = cls;
+    $(box).append(b);
+    return b;
+  };
+  add('main', 'Bỏ bài', () => send('fold'), 'fold');
+  add('main', call ? `Theo ${bb(call)}` : 'Xem', () => send('call'), '');
+  if (!canRaise) { $('quick').remove(); $('sizer').remove(); return; }
+  let amount = min;
+  const raise = add('main', '', () => send('raise', amount), 'raise');
+  Object.assign($('range'), { min, max, step: 1 });
+  const set = (v, typing) => {
+    amount = clamp(v);
+    $('range').value = amount;
+    if (!typing) $('num').value = +(amount / big).toFixed(1);
+    raise.textContent = amount === max ? `All-in ${bb(amount)}` : `Tố ${bb(amount)}`;
+  };
+  $('range').oninput = () => set(+$('range').value);
+  $('num').oninput = () => set(+$('num').value * big, true);
+  $('num').onchange = () => set(amount);
+  const potTo = part => s.current + (s.pot + s.current - me.bet) * part;
+  const quick = s.stage === 'preflop'
+    ? [2.2, 2.5, 3, 4].map(x => [x + ' BB', x * big])
+    : [['33%', potTo(.33)], ['50%', potTo(.5)], ['75%', potTo(.75)], ['Pot', potTo(1)]];
+  for (const [label, v] of [...quick, ['All-in', max]]) add('quick', label, () => set(v), 'quick');
+  set(min);
+}
+// vẽ chồng chip theo số tiền cược
+function chips(v) {
+  let out = '', n = 0;
+  for (const [d, color] of [[1000,'#e6b422'],[500,'#7b3fc4'],[100,'#222831'],[25,'#23854a'],[5,'#c9303f'],[1,'#2467c9']])
+    while (v >= d && n < 8) { out += `<i style="background-color:${color};bottom:${n++ * 4}px"></i>`; v -= d; }
+  return `<div class="stack">${out}</div>`;
 }
 </script>
 </html>
