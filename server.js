@@ -1,0 +1,219 @@
+const express = require('express');
+const http = require('http');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const app = express();
+app.use(express.static(__dirname + '/public'));
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, maxPayload: 2048 });
+const rooms = new Map();
+const TURN_MS = 30000, STACK = 1500, LEVEL_MS = 5 * 60000;
+const BLINDS = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[500,1000],[1000,2000]];
+
+// ---------- Chấm bài ----------
+// Lá bài: [giá trị 2..14, chất 0..3]
+function score5(c) {
+  const v = c.map(x => x[0]).sort((a, b) => b - a);
+  const flush = c.every(x => x[1] === c[0][1]);
+  const n = {};
+  v.forEach(x => (n[x] = (n[x] || 0) + 1));
+  const g = Object.keys(n).map(Number).sort((a, b) => n[b] - n[a] || b - a);
+  let high = 0;
+  if (g.length === 5) {
+    if (v[0] - v[4] === 4) high = v[0];
+    else if (v[0] === 14 && v[1] === 5) high = 5; // A-2-3-4-5
+  }
+  const a = n[g[0]], b = n[g[1]];
+  const rank = high && flush ? 8 : a === 4 ? 7 : a === 3 && b === 2 ? 6 : flush ? 5
+    : high ? 4 : a === 3 ? 3 : a === 2 && b === 2 ? 2 : a === 2 ? 1 : 0;
+  const kick = high ? [high] : g;
+  return [0, 1, 2, 3, 4].reduce((s, i) => s * 15 + (kick[i] || 0), rank);
+}
+function best(cards) { // tốt nhất trong 7 lá: bỏ đi 2 lá
+  let top = 0;
+  for (let i = 0; i < 7; i++)
+    for (let j = i + 1; j < 7; j++)
+      top = Math.max(top, score5(cards.filter((_, k) => k !== i && k !== j)));
+  return top;
+}
+
+// ---------- Ván bài ----------
+function newDeck() {
+  const d = [];
+  for (let r = 2; r <= 14; r++) for (let s = 0; s < 4; s++) d.push([r, s]);
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [d[i], d[j]] = [d[j], d[i]];
+  }
+  return d;
+}
+const live = r => r.players.filter(p => p.inHand && !p.folded);
+function nextIdx(r, from, ok) {
+  for (let k = 1; k <= r.players.length; k++) {
+    const i = (from + k) % r.players.length;
+    if (ok(r.players[i])) return i;
+  }
+  return -1;
+}
+const canAct = p => p.inHand && !p.folded && p.chips > 0;
+function pay(p, amt) {
+  amt = Math.min(amt, p.chips);
+  p.chips -= amt; p.bet += amt; p.total += amt;
+}
+
+function startHand(r) {
+  if (!r.started) { // giải mới
+    r.players = r.players.filter(p => p.ws);
+    if (r.players.length < 2) return;
+    r.players.forEach(p => { p.chips = STACK; p.place = 0; });
+    Object.assign(r, { started: true, startAt: Date.now(), dealer: -1 });
+  }
+  clearTimeout(r.timer);
+  r.level = Math.min(BLINDS.length - 1, Math.floor((Date.now() - r.startAt) / LEVEL_MS));
+  const [SB, BB] = BLINDS[r.level];
+  r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, cards: [] }));
+  const seated = r.players.filter(p => p.inHand);
+  if (seated.length < 2) return;
+  r.deck = newDeck();
+  Object.assign(r, { board: [], stage: 'preflop', current: BB, minRaise: BB, result: '' });
+  r.dealer = nextIdx(r, r.dealer, p => p.inHand);
+  const sb = seated.length === 2 ? r.dealer : nextIdx(r, r.dealer, p => p.inHand);
+  const bb = nextIdx(r, sb, p => p.inHand);
+  seated.forEach(p => (p.cards = [r.deck.pop(), r.deck.pop()]));
+  pay(r.players[sb], SB);
+  pay(r.players[bb], BB);
+  advance(r, bb);
+}
+
+// Tìm người đi tiếp theo, hoặc sang vòng mới
+function advance(r, from) {
+  clearTimeout(r.timer);
+  if (live(r).length === 1) return finish(r);
+  const actors = live(r).filter(canAct);
+  const need = p => canAct(p) && (p.bet < r.current || (!p.acted && actors.length > 1));
+  const i = nextIdx(r, from, need);
+  if (i >= 0) {
+    r.turn = i;
+    const p = r.players[i];
+    r.timer = setTimeout(() => act(r, p, p.bet === r.current ? 'call' : 'fold'), p.ws ? TURN_MS : 3000);
+    return broadcast(r);
+  }
+  if (r.stage === 'river') return finish(r);
+  const n = r.stage === 'preflop' ? 3 : 1;
+  for (let k = 0; k < n; k++) r.board.push(r.deck.pop());
+  r.stage = { preflop: 'flop', flop: 'turn', turn: 'river' }[r.stage];
+  r.players.forEach(p => { p.bet = 0; p.acted = false; });
+  r.current = 0; r.minRaise = BLINDS[r.level][1];
+  advance(r, r.dealer);
+}
+
+function act(r, p, type, amount) {
+  if (r.players[r.turn] !== p || r.stage === 'waiting') return;
+  if (type === 'fold') p.folded = true;
+  else if (type === 'call') pay(p, r.current - p.bet); // gồm cả "check"
+  else if (type === 'raise') {
+    if (p.acted) return; // all-in thiếu không mở lại quyền tố
+    const max = p.bet + p.chips;
+    const to = Math.min(Math.floor(Number(amount)), max);
+    if (!(to > r.current) || (to < r.current + r.minRaise && to < max)) return;
+    if (to - r.current >= r.minRaise) {
+      r.minRaise = to - r.current;
+      r.players.forEach(o => (o.acted = false));
+    }
+    r.current = to;
+    pay(p, to - p.bet);
+  } else return;
+  p.acted = true;
+  advance(r, r.turn);
+}
+
+// Chia pot, có xử lý side pot
+function finish(r) {
+  clearTimeout(r.timer);
+  const alive = live(r);
+  const show = alive.length > 1;
+  const scores = new Map(alive.map(p => [p, show ? best([...p.cards, ...r.board]) : 0]));
+  const won = new Map();
+  let prev = 0;
+  const levels = [...new Set(alive.map(p => p.total))].sort((a, b) => a - b);
+  levels.forEach((lv, idx) => {
+    const cap = idx === levels.length - 1 ? Infinity : lv;
+    const pot = r.players.reduce((s, p) => s + Math.max(0, Math.min(p.total || 0, cap) - prev), 0);
+    const elig = alive.filter(p => p.total >= lv);
+    const top = Math.max(...elig.map(p => scores.get(p)));
+    const winners = elig.filter(p => scores.get(p) === top);
+    winners.forEach((w, i) => {
+      const share = Math.floor(pot / winners.length) + (i < pot % winners.length ? 1 : 0);
+      w.chips += share;
+      won.set(w, (won.get(w) || 0) + share);
+    });
+    prev = lv;
+  });
+  r.result = [...won].map(([p, a]) => `${p.name} nhận ${a}`).join(', ');
+  r.players.forEach(p => { p.show = show && alive.includes(p); p.bet = 0; p.total = 0; });
+  r.stage = 'waiting'; r.turn = -1;
+  const left = r.players.filter(p => p.chips > 0);
+  r.players.forEach(p => { if (p.inHand && !p.chips) p.place = left.length + 1; });
+  if (left.length === 1) {
+    left[0].place = 1; r.started = false;
+    r.result += `. ${left[0].name} vô địch!`;
+  } else r.timer = setTimeout(() => startHand(r), 6000);
+  broadcast(r);
+}
+
+// ---------- Mạng ----------
+function broadcast(r) {
+  const pot = r.players.reduce((s, p) => s + (p.total || 0), 0);
+  r.players.forEach((me, mi) => {
+    if (!me.ws) return;
+    me.ws.send(JSON.stringify({
+      room: r.id, stage: r.stage, board: r.board, pot, result: r.result,
+      turn: r.turn, dealer: r.dealer, you: mi, current: r.current, started: !!r.started,
+      blinds: BLINDS[r.level || 0],
+      minTo: r.current + r.minRaise,
+      players: r.players.map(p => ({
+        name: p.name, chips: p.chips, bet: p.bet || 0, folded: p.folded,
+        online: !!p.ws, acted: p.acted, place: p.place || 0,
+        // chỉ gửi bài của chính mình, hoặc khi lật bài
+        cards: p === me || (r.stage === 'waiting' && p.show) ? p.cards : (p.inHand ? [null, null] : []),
+      })),
+    }));
+  });
+}
+
+wss.on('connection', ws => {
+  let room, me;
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m) return;
+    if (m.type === 'join' && !me) {
+      const id = String(m.room || '').toUpperCase().slice(0, 8);
+      const token = String(m.token || '');
+      if (!id || !token) return;
+      if (!rooms.has(id)) rooms.set(id, { id, players: [], stage: 'waiting', board: [], dealer: -1, turn: -1 });
+      room = rooms.get(id);
+      me = room.players.find(p => p.token === token);
+      if (me) { if (me.ws) me.ws.close(); me.ws = ws; }
+      else if (!room.started && room.players.length < 8) {
+        me = { token, name: String(m.name || 'Khách').slice(0, 16), chips: STACK, cards: [], ws };
+        room.players.push(me);
+      } else return ws.close(4000, 'full');
+      return broadcast(room);
+    }
+    if (!me || me.ws !== ws) return;
+    if (m.type === 'start') {
+      if (!room.started && room.players[0] === me) { startHand(room); broadcast(room); }
+    }
+    else act(room, me, m.type, m.amount);
+  });
+  ws.on('close', () => {
+    if (!me || me.ws !== ws) return;
+    me.ws = null;
+    if (room.players.every(p => !p.ws)) { clearTimeout(room.timer); rooms.delete(room.id); }
+    else broadcast(room);
+  });
+});
+
+server.listen(process.env.PORT || 3000, () => console.log('http://localhost:' + (process.env.PORT || 3000)));
