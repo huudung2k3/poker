@@ -105,16 +105,34 @@ function advance(r, from) {
   if (i >= 0) {
     r.turn = i;
     const p = r.players[i];
-    r.timer = setTimeout(() => act(r, p, p.bet === r.current ? 'call' : 'fold'), p.ws ? TURN_MS : 3000);
+    const ms = p.ws ? TURN_MS : 3000;
+    r.deadline = Date.now() + ms;
+    r.timer = setTimeout(() => act(r, p, p.bet === r.current ? 'call' : 'fold'), ms); // hết giờ: xem, không thì bỏ
     return broadcast(r);
   }
+  if (live(r).filter(canAct).length <= 1) return runout(r); // hết người còn cược được
   if (r.stage === 'river') return finish(r);
-  const n = r.stage === 'preflop' ? 3 : 1;
-  for (let k = 0; k < n; k++) r.board.push(r.deck.pop());
-  r.stage = { preflop: 'flop', flop: 'turn', turn: 'river' }[r.stage];
+  deal(r);
   r.players.forEach(p => { p.bet = 0; p.acted = false; });
   r.current = 0; r.minRaise = BLINDS[r.level][1];
   advance(r, r.dealer);
+}
+
+function deal(r) {
+  const n = r.stage === 'preflop' ? 3 : 1;
+  for (let k = 0; k < n; k++) r.board.push(r.deck.pop());
+  r.stage = { preflop: 'flop', flop: 'turn', turn: 'river' }[r.stage];
+}
+// All-in: lật bài trước, rồi mở flop, turn, river từng bước
+function runout(r) {
+  r.runout = true; r.turn = -1;
+  r.players.forEach(p => (p.bet = 0));
+  broadcast(r);
+  r.timer = setTimeout(() => {
+    if (r.stage === 'river') return finish(r);
+    deal(r);
+    runout(r);
+  }, 2500);
 }
 
 function act(r, p, type, amount) {
@@ -140,6 +158,7 @@ function act(r, p, type, amount) {
 // Chia pot, có xử lý side pot
 function finish(r) {
   clearTimeout(r.timer);
+  r.runout = false;
   const alive = live(r);
   const show = alive.length > 1;
   const scores = new Map(alive.map(p => [p, show ? best([...p.cards, ...r.board]) : 0]));
@@ -180,7 +199,7 @@ function broadcast(r) {
     const mi = r.players.indexOf(me);
     me.ws.send(JSON.stringify({
       room: r.id, stage: r.stage, board: r.board, pot, result: r.result,
-      turn: r.turn, dealer: r.dealer, you: mi, waiting: r.queue.length, host: r.players.findIndex(p => p.ws), current: r.current, started: !!r.started,
+      turn: r.turn, dealer: r.dealer, you: mi, leftMs: r.turn >= 0 ? Math.max(0, r.deadline - Date.now()) : 0, waiting: r.queue.length, host: r.players.findIndex(p => p.ws), current: r.current, started: !!r.started,
       blinds: BLINDS[r.level || 0], level: (r.level || 0) + 1,
       nextMs: r.started ? Math.max(0, r.startAt + (r.level + 1) * LEVEL_MS - Date.now()) : 0,
       minTo: r.current + r.minRaise,
@@ -188,7 +207,7 @@ function broadcast(r) {
         name: p.name, av: p.av, chips: p.chips, bet: p.bet || 0, folded: p.folded,
         online: !!p.ws, acted: p.acted, place: p.place || 0,
         // chỉ gửi bài của chính mình, hoặc khi lật bài
-        cards: p === me || (r.stage === 'waiting' && p.show) ? p.cards : (p.inHand ? [null, null] : []),
+        cards: p === me || (r.stage === 'waiting' && p.show) || (r.runout && p.inHand && !p.folded) ? p.cards : (p.inHand ? [null, null] : []),
       })),
     }));
   });
@@ -205,7 +224,7 @@ function leave(r, p) {
   r.queue = r.queue.filter(q => q !== p);
   if (!r.players.includes(p)) return broadcast(r);
   p.left = true; p.ws = null;
-  if (r.stage !== 'waiting' && p.inHand && !p.folded) {
+  if (r.stage !== 'waiting' && !r.runout && p.inHand && !p.folded) {
     if (r.players[r.turn] === p) return act(r, p, 'fold');
     p.folded = true;
     if (live(r).length === 1) return finish(r);
