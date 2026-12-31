@@ -38,6 +38,41 @@ function best(cards) { // tốt nhất trong 7 lá: bỏ đi 2 lá
   return top;
 }
 
+// Tỉ lệ thắng khi all-in (chỉ dùng các lá đã lật, không dùng bài đã bỏ)
+const rank = c => c.length === 7 ? best(c) : c.length === 5 ? score5(c)
+  : Math.max(...c.map((_, i) => score5(c.filter((_, k) => k !== i))));
+function odds(r) {
+  const ps = r.players.filter(p => p.inHand && !p.folded);
+  const seen = new Set([...r.board, ...ps.flatMap(p => p.cards)].map(String));
+  const rest = [];
+  for (let v = 2; v <= 14; v++) for (let s = 0; s < 4; s++) if (!seen.has(String([v, s]))) rest.push([v, s]);
+  const winners = board => {
+    const sc = ps.map(p => rank([...p.cards, ...board]));
+    const top = Math.max(...sc);
+    return ps.filter((_, i) => sc[i] === top);
+  };
+  const share = new Map(ps.map(p => [p, 0]));
+  let total = 0;
+  const count = extra => {
+    const w = winners([...r.board, ...extra]);
+    w.forEach(p => share.set(p, share.get(p) + 1 / w.length));
+    total++;
+  };
+  const need = 5 - r.board.length;
+  if (need === 0) count([]);
+  else if (need === 1) rest.forEach(c => count([c]));
+  else if (need === 2) rest.forEach((c, i) => rest.slice(i + 1).forEach(d => count([c, d])));
+  else for (let t = 0; t < 3000; t++) { // trước flop: mô phỏng
+    const pool = rest.slice();
+    count(Array.from({ length: need }, () => pool.splice(crypto.randomInt(pool.length), 1)[0]));
+  }
+  const lead = need === 1 || need === 2 ? winners(r.board) : null;
+  return new Map(ps.map(p => [p, {
+    win: Math.round(share.get(p) * 100 / total),
+    outs: lead && !lead.includes(p) ? rest.filter(c => winners([...r.board, c]).includes(p)) : null,
+  }]));
+}
+
 // ---------- Ván bài ----------
 function newDeck() {
   const d = [];
@@ -81,7 +116,7 @@ function startHand(r) {
   }
   r.level = Math.min(BLINDS.length - 1, Math.floor((Date.now() - r.startAt) / LEVEL_MS));
   const [SB, BB] = BLINDS[r.level];
-  r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, cards: [] }));
+  r.players.forEach(p => Object.assign(p, { inHand: p.chips > 0, folded: false, bet: 0, total: 0, acted: false, show: false, outcome: '', cards: [] }));
   const seated = r.players.filter(p => p.inHand);
   if (seated.length < 2) return;
   r.deck = newDeck();
@@ -127,6 +162,7 @@ function deal(r) {
 function runout(r) {
   r.runout = true; r.turn = -1;
   r.players.forEach(p => (p.bet = 0));
+  r.odds = odds(r);
   broadcast(r);
   r.timer = setTimeout(() => {
     if (r.stage === 'river') return finish(r);
@@ -159,6 +195,7 @@ function act(r, p, type, amount) {
 function finish(r) {
   clearTimeout(r.timer);
   r.runout = false;
+  r.odds = null;
   const alive = live(r);
   const show = alive.length > 1;
   const scores = new Map(alive.map(p => [p, show ? best([...p.cards, ...r.board]) : 0]));
@@ -179,7 +216,11 @@ function finish(r) {
     prev = lv;
   });
   r.result = [...won].map(([p, a]) => `${p.name} nhận ${a}`).join(', ');
-  r.players.forEach(p => { p.show = show && alive.includes(p); p.bet = 0; p.total = 0; });
+  r.players.forEach(p => {
+    const net = (won.get(p) || 0) - (p.total || 0); // lời hay lỗ trong ván này
+    p.outcome = !p.total ? '' : net > 0 ? 'win' : net < 0 ? 'lose' : 'draw';
+    p.show = show && alive.includes(p); p.bet = 0; p.total = 0;
+  });
   r.stage = 'waiting'; r.turn = -1;
   const left = r.players.filter(p => p.chips > 0);
   r.players.forEach(p => { if (p.inHand && !p.chips) p.place = left.length + 1; });
@@ -205,7 +246,7 @@ function broadcast(r) {
       minTo: r.current + r.minRaise,
       players: r.players.map(p => ({
         name: p.name, av: p.av, chips: p.chips, bet: p.bet || 0, folded: p.folded,
-        online: !!p.ws, acted: p.acted, place: p.place || 0,
+        online: !!p.ws, acted: p.acted, outcome: p.outcome || '', odds: (r.odds && r.odds.get(p)) || null, place: p.place || 0,
         // chỉ gửi bài của chính mình, hoặc khi lật bài
         cards: p === me || (r.stage === 'waiting' && p.show) || (r.runout && p.inHand && !p.folded) ? p.cards : (p.inHand ? [null, null] : []),
       })),
